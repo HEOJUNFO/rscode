@@ -110,6 +110,10 @@ impl Workbench {
             self.terminal_composition_typed(instance, text, window, cx);
             return cx.notify();
         }
+        // The text is the pane's it began in: with another pane the active one since, it ends there.
+        if self.terminal_view.composition.as_ref().is_some_and(|composition| Some(composition.instance) != self.terminal_view.active_instance_id()) {
+            self.terminal_composition_finalize(window, cx);
+        }
         let (mut inserted, mut typed) = self.terminal_view.composition.as_ref().map_or((String::new(), 0), |composition| (composition.text.clone(), composition.typed));
         let units: Vec<u16> = inserted.encode_utf16().collect();
         let typed_units = inserted[..typed].encode_utf16().count();

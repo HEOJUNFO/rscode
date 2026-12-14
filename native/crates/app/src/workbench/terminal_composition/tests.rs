@@ -203,6 +203,48 @@ fn a_composition_stays_with_the_pane_it_began_in(cx: &mut TestAppContext) {
     assert_eq!(typed(&workbench, cx), ["\u{D55C}"]);
 }
 
+/// The same for text the input method inserted: what follows it once another pane is the active one (its tab
+/// clicked) is that pane's, and the syllable held back goes to the shell of the pane it was typed in.
+#[cfg(target_os = "macos")]
+#[gpui::test]
+fn text_inserted_after_another_pane_became_active_is_that_panes(cx: &mut TestAppContext) {
+    let (workbench, cx) = focused_terminal(cx);
+    let first = workbench.read_with(cx, |workbench, _| workbench.terminal_view.active_instance_id().unwrap());
+    workbench.update_in(cx, |workbench, window, cx| workbench.execute_command("workbench.action.terminal.split", Vec::new(), window, cx));
+    cx.run_until_parked();
+    workbench.update(cx, |workbench, _| workbench.terminal_view.active_instance_mut().unwrap().recording = Some(Recording { events: Vec::new(), last_event: Instant::now() }));
+    let second = workbench.read_with(cx, |workbench, _| workbench.terminal_view.active_instance_id().unwrap());
+    workbench.update(cx, |workbench, _| workbench.terminal_view.set_active(first));
+    insert(&workbench, None, "\u{D55C}", cx);
+
+    workbench.update(cx, |workbench, _| workbench.terminal_view.set_active(second));
+    insert(&workbench, None, "\u{AE00}", cx);
+    let shows = workbench.read_with(cx, |workbench, _| [first, second].map(|id| workbench.terminal_composition_view(id).is_some()));
+    assert_eq!(shows, [false, true]);
+    cx.simulate_keystrokes("enter");
+    assert_eq!(typed(&workbench, cx), ["\u{AE00}", "\r"]);
+    workbench.update(cx, |workbench, _| workbench.terminal_view.set_active(first));
+    assert_eq!(typed(&workbench, cx), ["\u{D55C}"]);
+}
+
+/// A click in the terminal ends the composition, as a press on xterm's element ends its textarea's: the syllable
+/// the input method inserted is typed.
+#[cfg(target_os = "macos")]
+#[gpui::test]
+fn a_click_ends_the_composition_of_inserted_text(cx: &mut TestAppContext) {
+    let (workbench, cx) = focused_terminal(cx);
+    insert(&workbench, None, "\u{D55C}", cx);
+    let pane = workbench.read_with(cx, |workbench, _| {
+        let view = &workbench.terminal_view;
+        *view.pane_bounds.get(&view.active_instance_id().unwrap()).expect("the pane was painted")
+    });
+    cx.simulate_mouse_down(pane.center(), gpui::MouseButton::Left, gpui::Modifiers::none());
+    cx.simulate_mouse_up(pane.center(), gpui::MouseButton::Left, gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(typed(&workbench, cx), ["\u{D55C}"]);
+    assert!(cx.debug_bounds("terminal-composition-view").is_none());
+}
+
 /// A marked composition is the focused terminal's: an empty one from the input method cancels it, and one left when
 /// the focus goes elsewhere does not stay to keep the keys from the keybindings.
 #[gpui::test]
