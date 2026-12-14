@@ -128,6 +128,19 @@ pub fn grid_origin(bounds: Bounds<Pixels>, instance: &TerminalInstance) -> gpui:
     point(bounds.origin.x + px(GUTTER), bounds.origin.y + px(instance.grid_top))
 }
 
+/// The cursor's cell, none while the cursor is scrolled out of the viewport (xterm.js `isCursorInViewport`).
+pub fn cursor_cell(bounds: Bounds<Pixels>, instance: &TerminalInstance, metrics: &CellMetrics) -> Option<Bounds<Pixels>> {
+    let term = &instance.term;
+    let cursor = term.cursor().point;
+    let row = cursor.line.0 + term.display_offset() as i32;
+    if !(0..term.screen_lines() as i32).contains(&row) {
+        return None;
+    }
+    let column = cursor.column.0.min(term.columns() - 1);
+    let origin = grid_origin(bounds, instance) + point(px(column as f32 * metrics.cell_width), px(row as f32 * metrics.cell_height));
+    Some(Bounds::new(origin, size(px(metrics.cell_width), px(metrics.cell_height))))
+}
+
 pub fn paint(bounds: Bounds<Pixels>, instance: &TerminalInstance, look: &Look, window: &mut Window) {
     let metrics = look.metrics;
     let term = &instance.term;

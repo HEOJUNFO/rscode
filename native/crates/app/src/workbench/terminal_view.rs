@@ -13,7 +13,7 @@ use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 use futures::channel::oneshot;
 use ghostty_vt::{Config, CursorShape, CursorStyle, Scroll, SelectionType, Side, TermMode};
-use gpui::{Bounds, ClipboardItem, Context, Div, FocusHandle, FontWeight, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollDelta, ScrollEvent, SharedString, Size, Window, canvas, div, prelude::*, px};
+use gpui::{Bounds, ClipboardItem, Context, Div, ElementInputHandler, FocusHandle, FontWeight, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollDelta, ScrollEvent, SharedString, Size, Window, canvas, div, prelude::*, px};
 use config::configuration::Overrides;
 use config::service::Target;
 use config::workspace::WorkspaceFolder;
@@ -115,6 +115,8 @@ pub struct TerminalView {
     pub(super) extension_links: super::terminal_links::ExtensionLinks,
     /// The instances whose initial hint a key or a click dismissed for good.
     pub(super) initial_hint_dismissed: std::collections::HashSet<u32>,
+    /// The text an input method composes in the focused terminal, not sent yet.
+    pub(super) composition: Option<super::terminal_composition::Composition>,
     /// Where the title's "..." painted, the anchor of its menu.
     more_actions_bounds: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
 }
@@ -240,6 +242,7 @@ impl TerminalView {
             link_modifier: false,
             extension_links: Default::default(),
             initial_hint_dismissed: Default::default(),
+            composition: None,
             more_actions_bounds: Default::default(),
         }
     }
@@ -1349,18 +1352,7 @@ impl Workbench {
         let Some(instance) = self.terminal_view.active_instance_mut() else { return false };
         let application_cursor = instance.term.mode().contains(TermMode::APP_CURSOR);
         match keys::evaluate(keystroke, application_cursor, mac_option_is_meta) {
-            // A task terminal whose process ended closes on any key (`waitOnExit`).
-            KeyResult::Send(_) if instance.waiting_on_exit => {
-                let id = instance.id;
-                cx.defer_in(window, move |workbench, window, cx| workbench.dispose_terminal(id, EXIT_REASON_USER, window, cx));
-            }
-            KeyResult::Send(data) => {
-                instance.input(&data);
-                let id = instance.id;
-                self.terminal_view.initial_hint_dismissed.insert(id);
-                self.terminal_view.suggest.user_data(&data);
-                self.terminal_view.command_guide = None;
-            }
+            KeyResult::Send(data) => self.terminal_typed(&data, window, cx),
             KeyResult::PageUp => instance.scroll(Scroll::PageUp),
             KeyResult::PageDown => instance.scroll(Scroll::PageDown),
             KeyResult::SelectAll => instance.select_all(),
@@ -1369,6 +1361,21 @@ impl Workbench {
         self.sync_terminals_to_host();
         cx.notify();
         true
+    }
+
+    /// xterm.js `triggerDataEvent(data, true)`: what a key or an input method types goes to the active terminal's shell.
+    pub(super) fn terminal_typed(&mut self, data: &str, window: &Window, cx: &mut Context<Self>) {
+        let Some(instance) = self.terminal_view.active_instance_mut() else { return };
+        let id = instance.id;
+        // A task terminal whose process ended closes on any key (`waitOnExit`).
+        if instance.waiting_on_exit {
+            cx.defer_in(window, move |workbench, window, cx| workbench.dispose_terminal(id, EXIT_REASON_USER, window, cx));
+            return;
+        }
+        instance.input(data);
+        self.terminal_view.initial_hint_dismissed.insert(id);
+        self.terminal_view.suggest.user_data(data);
+        self.terminal_view.command_guide = None;
     }
 
     /// `_skipTerminalCommands`: the defaults without the `-` entries of `terminal.integrated.commandsToSkipShell`,
@@ -1733,6 +1740,7 @@ impl Workbench {
             .children(self.terminal_navigation_highlight(id))
             .children(self.terminal_decorations(id, cx))
             .children(self.terminal_initial_hint(id, cx))
+            .children(self.terminal_composition_view(id))
             .on_hover(cx.listener(move |workbench, hovered: &bool, _, cx| {
                 workbench.terminal_view.hovered = hovered.then_some(id);
                 if !hovered {
@@ -1766,6 +1774,8 @@ impl Workbench {
         if focused {
             // `cursorBlinking` is the default style's; a program's DECSCUSR overrides it.
             self.terminal_view.cursor_blinking = self.terminal_view.instance(id).is_some_and(|instance| instance.term.cursor_style().blinking);
+            // xterm's textarea: the platform's text input (an input method's composition) goes to the focused terminal.
+            window.handle_input(&self.terminal_view.focus, ElementInputHandler::new(bounds, cx.entity()), cx);
         }
         let link_underline = self.terminal_link_underline(id).map(<[_]>::to_vec).unwrap_or_default();
         let overview_ruler = self.terminal_overview_ruler(id);

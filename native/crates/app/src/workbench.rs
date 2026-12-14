@@ -177,6 +177,7 @@ pub(crate) mod opener;
 mod terminal_host;
 pub(crate) mod terminal_editor;
 mod external_terminal;
+mod terminal_composition;
 mod terminal_contrib;
 mod terminal_find;
 mod terminal_links;

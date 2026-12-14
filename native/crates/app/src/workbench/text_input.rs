@@ -1,5 +1,6 @@
 //! Keyboard and text input of the code editor: keys no keybinding took, and the platform text input
-//! (IME, dead keys) through GPUI's input handler. Keybindings run before this (workbench/keyboard.rs).
+//! (IME, dead keys) through GPUI's input handler, which the input elements and the terminal share.
+//! Keybindings run before this (workbench/keyboard.rs).
 
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -162,11 +163,15 @@ impl Workbench {
 }
 
 /// The platform's text input sees the primary selection's lines (nativeEditContext.ts, the EditContext API that
-/// VS Code uses on Electron), offsets in UTF-16 units.
+/// VS Code uses on Electron), offsets in UTF-16 units. In a focused terminal it sees only the text it composes
+/// (`workbench/terminal_composition.rs`).
 impl EntityInputHandler for Workbench {
     fn text_for_range(&mut self, range: Range<usize>, adjusted_range: &mut Option<Range<usize>>, window: &mut Window, _: &mut Context<Self>) -> Option<String> {
         if let Some(id) = self.focused_input(window) {
             return self.input_text_for_range(id, range, adjusted_range);
+        }
+        if self.terminal_view.focus.is_focused(window) {
+            return None;
         }
         let (text, _, _) = self.edit_context_text()?;
         let units: Vec<u16> = text.encode_utf16().collect();
@@ -178,6 +183,9 @@ impl EntityInputHandler for Workbench {
     fn selected_text_range(&mut self, _: bool, window: &mut Window, _: &mut Context<Self>) -> Option<UTF16Selection> {
         if let Some(id) = self.focused_input(window) {
             return self.input_selected_range(id);
+        }
+        if self.terminal_view.focus.is_focused(window) {
+            return Some(UTF16Selection { range: 0..0, reversed: false });
         }
         let editor = self.editors.active()?;
         let selection = editor.selection();
@@ -193,13 +201,19 @@ impl EntityInputHandler for Workbench {
         if let Some(id) = self.focused_input(window) {
             return self.input_view(id).marked.clone();
         }
+        if self.terminal_view.focus.is_focused(window) {
+            return self.terminal_marked_range();
+        }
         self.marked_text.clone()
     }
 
-    fn unmark_text(&mut self, window: &mut Window, _: &mut Context<Self>) {
+    fn unmark_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(id) = self.focused_input(window) {
             self.input_view_mut(id).marked = None;
             return;
+        }
+        if self.terminal_view.focus.is_focused(window) {
+            return self.terminal_composition_update("", window, cx);
         }
         self.marked_text = None;
     }
@@ -207,6 +221,9 @@ impl EntityInputHandler for Workbench {
     fn replace_text_in_range(&mut self, range: Option<Range<usize>>, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(id) = self.focused_input(window) {
             return self.input_replace(id, range, text, false, window, cx);
+        }
+        if self.terminal_view.focus.is_focused(window) {
+            return self.terminal_composition_commit(text, window, cx);
         }
         if self.edit_blocked(true, cx) {
             self.marked_text = None;
@@ -236,6 +253,9 @@ impl EntityInputHandler for Workbench {
         if let Some(id) = self.focused_input(window) {
             return self.input_replace(id, range, new_text, true, window, cx);
         }
+        if self.terminal_view.focus.is_focused(window) {
+            return self.terminal_composition_update(new_text, window, cx);
+        }
         if self.edit_blocked(true, cx) {
             return;
         }
@@ -259,6 +279,9 @@ impl EntityInputHandler for Workbench {
     fn bounds_for_range(&mut self, range: Range<usize>, _: Bounds<Pixels>, window: &mut Window, _: &mut Context<Self>) -> Option<Bounds<Pixels>> {
         if self.focused_input(window).is_some() {
             return None;
+        }
+        if self.terminal_view.focus.is_focused(window) {
+            return self.terminal_composition_bounds();
         }
         let editor = self.editors.active()?;
         let metrics = self.editor_metrics(editor, window);
