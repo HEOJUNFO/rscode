@@ -78,9 +78,10 @@ impl Workbench {
     /// sent.
     pub(super) fn terminal_composition_update(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.terminal_composition_finalize(window, cx);
-        match text.is_empty() {
-            true => self.terminal_view.composition = None,
-            false => self.terminal_composition_set(text.to_owned(), 0, true, window, cx),
+        if text.is_empty() {
+            self.terminal_view.composition = None;
+        } else {
+            self.terminal_composition_set(text.to_owned(), 0, true, window, cx);
         }
         cx.notify();
     }

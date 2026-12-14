@@ -146,6 +146,33 @@ fn the_focused_terminal_takes_the_platform_text_input(cx: &mut TestAppContext) {
     assert_eq!(typed(&workbench, cx), ["a", "b"]);
 }
 
+/// The panes of a split share the focus, so a pane does not lose it when another becomes the active one, as its
+/// textarea does in xterm.js. The composition stays with the pane it began in: its view shows there, and what the
+/// input method commits goes to that pane's shell.
+#[gpui::test]
+fn a_composition_stays_with_the_pane_it_began_in(cx: &mut TestAppContext) {
+    let (workbench, cx) = focused_terminal(cx);
+    let first = workbench.read_with(cx, |workbench, _| workbench.terminal_view.active_instance_id().unwrap());
+    workbench.update_in(cx, |workbench, window, cx| workbench.execute_command("workbench.action.terminal.split", Vec::new(), window, cx));
+    cx.run_until_parked();
+    let second = workbench.read_with(cx, |workbench, _| workbench.terminal_view.active_instance_id().unwrap());
+    assert_ne!(first, second);
+    workbench.update(cx, |workbench, _| workbench.terminal_view.active_instance_mut().unwrap().recording = Some(Recording { events: Vec::new(), last_event: Instant::now() }));
+    workbench.update(cx, |workbench, _| workbench.terminal_view.set_active(first));
+    compose(&workbench, "\u{D55C}", cx);
+
+    // A click on the other pane (`terminal_mouse_down`).
+    workbench.update(cx, |workbench, _| workbench.terminal_view.set_active(second));
+    cx.run_until_parked();
+    let shows = workbench.read_with(cx, |workbench, _| [first, second].map(|id| workbench.terminal_composition_view(id).is_some()));
+    assert_eq!(shows, [true, false]);
+    workbench.update_in(cx, |workbench, window, cx| workbench.replace_text_in_range(None, "\u{D55C}", window, cx));
+    cx.run_until_parked();
+    assert!(typed(&workbench, cx).is_empty(), "the active pane was not typed into");
+    workbench.update(cx, |workbench, _| workbench.terminal_view.set_active(first));
+    assert_eq!(typed(&workbench, cx), ["\u{D55C}"]);
+}
+
 /// A marked composition is the focused terminal's: an empty one from the input method cancels it, and one left when
 /// the focus goes elsewhere does not stay to keep the keys from the keybindings.
 #[gpui::test]
