@@ -117,6 +117,9 @@ pub struct TerminalView {
     pub(super) initial_hint_dismissed: std::collections::HashSet<u32>,
     /// The text an input method composes in the focused terminal, not sent yet.
     pub(super) composition: Option<super::terminal_composition::Composition>,
+    /// The text of the composition a key, a click or a blur ended. The input method was not told, and may insert the
+    /// end of it once more.
+    pub(super) composition_ended: Option<String>,
     /// Where the title's "..." painted, the anchor of its menu.
     more_actions_bounds: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
 }
@@ -243,6 +246,7 @@ impl TerminalView {
             extension_links: Default::default(),
             initial_hint_dismissed: Default::default(),
             composition: None,
+            composition_ended: None,
             more_actions_bounds: Default::default(),
         }
     }

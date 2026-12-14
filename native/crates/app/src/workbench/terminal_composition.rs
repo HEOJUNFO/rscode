@@ -32,6 +32,14 @@ fn composes(text: &str) -> bool {
     cfg!(target_os = "macos") && !text.is_empty() && text.chars().all(hangul)
 }
 
+/// Whether `text` in place of `range` of `ended` is the text that is there: the input method inserting once more a
+/// syllable it still holds. It was not given the key that ended the composition (the key was the terminal's), and
+/// does this when its input source is left and selected again.
+fn inserts_again(ended: &str, range: &Range<usize>, text: &str) -> bool {
+    let units: Vec<u16> = ended.encode_utf16().collect();
+    !range.is_empty() && units.get(range.clone()).is_some_and(|there| there.iter().copied().eq(text.encode_utf16()))
+}
+
 impl Workbench {
     /// `isComposing` with marked text: the input method owns the keys.
     pub(super) fn terminal_composing(&self) -> bool {
@@ -88,8 +96,13 @@ impl Workbench {
 
     /// The input method inserts `text`: what it commits of the text it marked, or text at the cursor or in place of
     /// `range` of the text it inserted before. The end it may still compose shows in the composition view; the rest
-    /// is typed input, as is text inserted without composing (a digit while the input method is on).
+    /// is typed input, as is text inserted without composing (a digit while the input method is on). A syllable a
+    /// key ended and the input method inserts once more is typed already.
     pub(super) fn terminal_composition_insert(&mut self, range: Option<Range<usize>>, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let ended = self.terminal_view.composition_ended.take();
+        if self.terminal_view.composition.is_none() && ended.zip(range.as_ref()).is_some_and(|(ended, range)| inserts_again(&ended, range, text)) {
+            return;
+        }
         // The quick fix widget takes the keys while it shows (`terminal_key`).
         let text = if self.action_widget_visible() { "" } else { text };
         if self.terminal_composing() {
@@ -124,6 +137,7 @@ impl Workbench {
     pub(super) fn terminal_composition_finalize(&mut self, window: &Window, cx: &mut Context<Self>) {
         if let Some(composition) = self.terminal_view.composition.take_if(|composition| !composition.marked) {
             self.terminal_composition_typed(Some(composition.instance), &composition.text[composition.typed..], window, cx);
+            self.terminal_view.composition_ended = Some(composition.text);
             cx.notify();
         }
     }

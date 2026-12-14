@@ -80,6 +80,36 @@ fn a_syllable_the_input_method_inserts_and_replaces_is_typed_once(cx: &mut TestA
     assert_eq!(read_back(&workbench, cx), (None, 0..0));
 }
 
+/// A key ends the composition without the input method knowing, as the key was the terminal's. The input method
+/// still holds the syllable, and when its input source is left and selected again it inserts the syllable once
+/// more in place of itself. That text is typed already (Korean 2-Set, macOS 26.6: 한글, Enter, another input
+/// source and back, ㅎ sent `글` to the shell a second time, ahead of the new syllable).
+#[cfg(target_os = "macos")]
+#[gpui::test]
+fn a_syllable_a_key_ended_is_not_typed_again_when_the_input_method_inserts_it_once_more(cx: &mut TestAppContext) {
+    let (workbench, cx) = focused_terminal(cx);
+    insert(&workbench, None, "\u{D55C}", cx);
+    insert(&workbench, Some(0..1), "\u{D55C}", cx);
+    insert(&workbench, None, "\u{3131}", cx);
+    insert(&workbench, Some(1..2), "\u{AE00}", cx);
+    cx.simulate_keystrokes("enter");
+    assert_eq!(typed(&workbench, cx), ["\u{D55C}", "\u{AE00}", "\r"]);
+
+    insert(&workbench, Some(1..2), "\u{AE00}", cx);
+    assert!(cx.debug_bounds("terminal-composition-view").is_none());
+    assert_eq!(read_back(&workbench, cx), (None, 0..0));
+    // The next syllable begins with nothing before it.
+    insert(&workbench, None, "\u{314E}", cx);
+    assert_eq!(typed(&workbench, cx), ["\u{D55C}", "\u{AE00}", "\r"]);
+    assert_eq!(read_back(&workbench, cx), (Some("\u{314E}".into()), 1..1));
+
+    // Only the syllable the key ended is taken so: other text in place of a range the terminal does not hold is typed.
+    cx.simulate_keystrokes("enter");
+    insert(&workbench, Some(0..1), "\u{AE00}", cx);
+    insert(&workbench, None, " ", cx);
+    assert_eq!(typed(&workbench, cx), ["\u{D55C}", "\u{AE00}", "\r", "\u{314E}", "\r", "\u{AE00} "]);
+}
+
 /// Text the input method inserts without composing is typed at once: a space ends the syllable before it, and a
 /// digit follows with nothing held back.
 #[cfg(target_os = "macos")]
