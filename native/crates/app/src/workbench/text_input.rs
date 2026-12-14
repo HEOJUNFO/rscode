@@ -171,7 +171,7 @@ impl EntityInputHandler for Workbench {
             return self.input_text_for_range(id, range, adjusted_range);
         }
         if self.terminal_view.focus.is_focused(window) {
-            return None;
+            return self.terminal_composition_text(range, adjusted_range);
         }
         let (text, _, _) = self.edit_context_text()?;
         let units: Vec<u16> = text.encode_utf16().collect();
@@ -185,7 +185,7 @@ impl EntityInputHandler for Workbench {
             return self.input_selected_range(id);
         }
         if self.terminal_view.focus.is_focused(window) {
-            return Some(UTF16Selection { range: 0..0, reversed: false });
+            return Some(UTF16Selection { range: self.terminal_composition_selection(), reversed: false });
         }
         let editor = self.editors.active()?;
         let selection = editor.selection();
@@ -213,7 +213,10 @@ impl EntityInputHandler for Workbench {
             return;
         }
         if self.terminal_view.focus.is_focused(window) {
-            return self.terminal_composition_update("", window, cx);
+            if self.terminal_composing() {
+                self.terminal_composition_update("", window, cx);
+            }
+            return;
         }
         self.marked_text = None;
     }
@@ -223,7 +226,7 @@ impl EntityInputHandler for Workbench {
             return self.input_replace(id, range, text, false, window, cx);
         }
         if self.terminal_view.focus.is_focused(window) {
-            return self.terminal_composition_commit(text, window, cx);
+            return self.terminal_composition_insert(range, text, window, cx);
         }
         if self.edit_blocked(true, cx) {
             self.marked_text = None;

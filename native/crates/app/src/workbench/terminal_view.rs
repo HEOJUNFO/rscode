@@ -1337,6 +1337,8 @@ impl Workbench {
         if !self.terminal_view.focus.is_focused(window) || self.action_widget_visible() {
             return false;
         }
+        // xterm.js `CompositionHelper.keydown`: a key ends the composition, whose text is typed before the key's.
+        self.terminal_composition_finalize(window, cx);
         // `restartBlinkAnimation` on a key: the cursor shows.
         self.terminal_view.cursor_blink_off = false;
         match resolution {
@@ -1941,6 +1943,8 @@ impl Workbench {
     }
 
     fn terminal_mouse_down(&mut self, id: u32, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // A click ends the textarea's composition.
+        self.terminal_composition_finalize(window, cx);
         self.terminal_view.set_active(id);
         // terminalSuggestAddon.ts: a click in the terminal hides the widget.
         self.hide_terminal_suggest(false);

@@ -32,7 +32,84 @@ fn compose(workbench: &Entity<Workbench>, text: &str, cx: &mut VisualTestContext
     cx.run_until_parked();
 }
 
-/// rscode#417: Korean 2-Set composes 한 as ㅎ, 하, 한 and then commits it. The shell gets the syllable, not the
+/// What the input method inserts, in place of `range` of the text it inserted before or at the cursor.
+fn insert(workbench: &Entity<Workbench>, range: Option<std::ops::Range<usize>>, text: &str, cx: &mut VisualTestContext) {
+    workbench.update_in(cx, |workbench, window, cx| workbench.replace_text_in_range(range, text, window, cx));
+    cx.run_until_parked();
+}
+
+/// The text before the cursor as the input method reads it back, with the cursor.
+fn read_back(workbench: &Entity<Workbench>, cx: &mut VisualTestContext) -> (Option<String>, std::ops::Range<usize>) {
+    workbench.update_in(cx, |workbench, window, cx| {
+        let cursor = workbench.selected_text_range(false, window, cx).expect("the terminal has a cursor").range;
+        (workbench.text_for_range(0..cursor.end, &mut None, window, cx), cursor)
+    })
+}
+
+/// rscode#417 as the macOS Korean input method types 한글 and Enter into a GPUI window (Korean 2-Set, macOS 26.6):
+/// it marks nothing, inserts each syllable and replaces it by range as the keys come, reading it back in between.
+/// The shell gets each syllable once, when the next one or a key follows, and the Enter after it.
+#[cfg(target_os = "macos")]
+#[gpui::test]
+fn a_syllable_the_input_method_inserts_and_replaces_is_typed_once(cx: &mut TestAppContext) {
+    let (workbench, cx) = focused_terminal(cx);
+    insert(&workbench, None, "\u{314E}", cx);
+    assert_eq!(read_back(&workbench, cx), (Some("\u{314E}".into()), 1..1));
+    insert(&workbench, Some(0..1), "\u{D558}", cx);
+    insert(&workbench, Some(0..1), "\u{D55C}", cx);
+    assert_eq!(read_back(&workbench, cx), (Some("\u{D55C}".into()), 1..1));
+    assert!(typed(&workbench, cx).is_empty());
+    assert_eq!(workbench.update_in(cx, |workbench, window, cx| workbench.marked_text_range(window, cx)), None);
+    let view = cx.debug_bounds("terminal-composition-view").expect("the composition view shows");
+    let cell = workbench.read_with(cx, |workbench, _| workbench.terminal_composition_bounds()).expect("the cursor is in the viewport");
+    assert_eq!((view.origin, view.size.height), (cell.origin, cell.size.height));
+
+    // ㄱ ends 한 and begins the next syllable, which the input method finds after it.
+    insert(&workbench, Some(0..1), "\u{D55C}", cx);
+    insert(&workbench, None, "\u{3131}", cx);
+    assert_eq!(typed(&workbench, cx), ["\u{D55C}"]);
+    assert_eq!(read_back(&workbench, cx), (Some("\u{D55C}\u{3131}".into()), 2..2));
+    insert(&workbench, Some(1..2), "\u{ADF8}", cx);
+    insert(&workbench, Some(1..2), "\u{AE00}", cx);
+    assert_eq!(typed(&workbench, cx), ["\u{D55C}"]);
+
+    // The input method has no marked text to end: the key is the terminal's, and ends the composition first.
+    cx.simulate_keystrokes("enter");
+    assert_eq!(typed(&workbench, cx), ["\u{D55C}", "\u{AE00}", "\r"]);
+    assert!(cx.debug_bounds("terminal-composition-view").is_none());
+    assert_eq!(read_back(&workbench, cx), (None, 0..0));
+}
+
+/// Text the input method inserts without composing is typed at once: a space ends the syllable before it, and a
+/// digit follows with nothing held back.
+#[cfg(target_os = "macos")]
+#[gpui::test]
+fn text_inserted_without_composing_is_typed_at_once(cx: &mut TestAppContext) {
+    let (workbench, cx) = focused_terminal(cx);
+    insert(&workbench, None, "\u{AE00}", cx);
+    insert(&workbench, None, " ", cx);
+    assert_eq!(typed(&workbench, cx), ["\u{AE00} "]);
+    insert(&workbench, None, "1", cx);
+    assert_eq!(typed(&workbench, cx), ["\u{AE00} ", "1"]);
+    assert!(cx.debug_bounds("terminal-composition-view").is_none());
+    // The input method goes on from where its text ends.
+    assert_eq!(read_back(&workbench, cx), (Some("\u{AE00} 1".into()), 3..3));
+}
+
+/// The syllable the input method inserted is typed when the terminal loses the focus, as the textarea's
+/// composition ends on blur: the input method does not insert it again.
+#[cfg(target_os = "macos")]
+#[gpui::test]
+fn an_inserted_syllable_is_typed_when_the_terminal_loses_the_focus(cx: &mut TestAppContext) {
+    let (workbench, cx) = focused_terminal(cx);
+    insert(&workbench, None, "\u{D55C}", cx);
+    assert!(typed(&workbench, cx).is_empty());
+    workbench.update_in(cx, |workbench, window, cx| window.focus(&workbench.editor_focus, cx));
+    cx.run_until_parked();
+    assert_eq!(typed(&workbench, cx), ["\u{D55C}"]);
+}
+
+/// An input method that marks the text it composes (`setMarkedText`): 한 as ㅎ, 하, 한, which it then commits. The shell gets the syllable, not the
 /// jamo, and until then the composition view shows it over the cursor's cell.
 #[gpui::test]
 fn a_composed_syllable_reaches_the_shell_once_committed(cx: &mut TestAppContext) {
@@ -69,8 +146,8 @@ fn the_focused_terminal_takes_the_platform_text_input(cx: &mut TestAppContext) {
     assert_eq!(typed(&workbench, cx), ["a", "b"]);
 }
 
-/// The composition is the focused terminal's: an empty one from the input method cancels it, and one left when the
-/// focus goes elsewhere does not stay to keep the keys from the keybindings.
+/// A marked composition is the focused terminal's: an empty one from the input method cancels it, and one left when
+/// the focus goes elsewhere does not stay to keep the keys from the keybindings.
 #[gpui::test]
 fn a_composition_ends_when_cancelled_or_when_the_terminal_loses_the_focus(cx: &mut TestAppContext) {
     let (workbench, cx) = focused_terminal(cx);
