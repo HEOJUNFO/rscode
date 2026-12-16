@@ -163,6 +163,8 @@ fn a_composed_syllable_reaches_the_shell_once_committed(cx: &mut TestAppContext)
 /// The focused pane registers the window's input handler: without one the platform runs no composition and every
 /// key types its own character. During a composition a key is the input method's, and what it inserts is typed
 /// once. With no composition a key is the terminal's (`terminal_key`) and is not typed again as text input.
+/// Linux registers `terminal_view/ime.rs` instead, which has its own tests.
+#[cfg(not(target_os = "linux"))]
 #[gpui::test]
 fn the_focused_terminal_takes_the_platform_text_input(cx: &mut TestAppContext) {
     let (workbench, cx) = focused_terminal(cx);

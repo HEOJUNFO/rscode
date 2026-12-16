@@ -10,7 +10,7 @@ The integrated terminal is a shell behind a pty, a VT screen that parses its out
 - `app/src/terminal/shell_integration.rs::ShellIntegration`: the OSC scanner and the command state machine, upstream's `shellIntegrationAddon.ts` and `commandDetectionCapability.ts`. `app/src/terminal/prompt_input.rs` is `promptInputModel.ts`, and `app/src/terminal/injection.rs` decides how a shell loads the scripts.
 - The other files of `app/src/terminal` port upstream files or an xterm.js addon, named in their `//!` header (`fixed_dims.rs` has none): keys, mouse reports, links, search, serialize, history, profiles, quick fixes, completions, OSC 99.
 - `app/src/workbench/terminal_view.rs::TerminalView`: the terminals of a window, their groups, the tabs. It is a field of the `Workbench`, not a GPUI entity. `app/src/workbench/terminal_view/grid.rs::paint` draws one terminal.
-- `app/src/workbench/terminal_composition.rs`: the text an input method composes, xterm.js's `CompositionHelper`. The input method marks that text, or inserts it and replaces it by range as the macOS Korean one does. The focused pane registers the window's input handler in `app/src/workbench/terminal_view.rs::paint_terminal_pane`, and the platform's text input comes through `app/src/workbench/text_input.rs`, which the code editor and the input elements share.
+- `app/src/workbench/terminal_composition.rs`: the text an input method composes, xterm.js's `CompositionHelper`. The input method marks that text, or inserts it and replaces it by range as the macOS Korean one does. The focused pane registers the window's input handler in `app/src/workbench/terminal_view.rs::paint_terminal_pane`, and the platform's text input comes through `app/src/workbench/text_input.rs`, which the code editor and the input elements share. On Linux the pane registers `app/src/workbench/terminal_view/ime.rs` instead, which takes committed text only.
 - `app/src/workbench/terminal_host.rs`: the extension API, upstream's `mainThreadTerminalService.ts` and `mainThreadTerminalShellIntegration.ts`.
 - `app/src/workbench/terminal_editor.rs`: terminals in the editor area, and the save and revive of terminals across a restart.
 
@@ -34,7 +34,7 @@ Upstream runs every pty in a separate pty host process (`ptyService.ts`). The po
 
 `app/src/terminal/pty.rs::spawn` starts two threads per terminal. `pty-read` reads the master in 64 KiB chunks and sends `PtyEvent::Data`. `pty-wait` waits for the child, then for the reader to finish or 200 ms, then sends `PtyEvent::Exit`. Both send into one unbounded channel, so the exit follows the last output unless the reader is still reading after the 200 ms, as node-pty's `unixTerminal.ts` orders them.
 
-`app/src/workbench/terminal_view.rs::pump_terminal_events` is the one reader of that channel: a task on the main thread that takes every event that is ready and hands the batch to `terminal_events`. Everything after the channel runs on the main thread: UTF-8 decoding, the parser, shell integration, the calls to the extension host.
+`app/src/workbench/terminal_view.rs::pump_terminal_events` is the one reader of that channel. It delivers the first packet immediately and `app/src/workbench/terminal_view/pty_turn.rs::ready` takes already queued packets up to 32 events or 64 KiB per turn. UTF-8 decoding, parsing, shell integration and extension-host calls all run on the foreground thread, so the iterator also checks a 2 ms budget between packets. A single packet can take longer. If more output is ready, `yield_once` requeues the task so pending input and drawing get a turn. An idle terminal waits on its channel, not a timer.
 
 - Writes to the pty (`app/src/terminal/pty.rs::write`) and the resize are direct calls from the main thread. A write after the shell exited fails and is dropped, as node-pty drops it.
 - The channel is unbounded and nothing pauses the reader, where upstream has flow control (`FlowControlConstants`). A process that prints faster than the main thread parses grows the queue.
@@ -46,9 +46,9 @@ Upstream runs every pty in a separate pty host process (`ptyService.ts`). The po
 
 ## From bytes to a frame
 
-`app/src/workbench/terminal_view.rs::terminal_data` is the one entry for process output, a pty's or an extension pseudoterminal's. It calls `app/src/terminal.rs::process`, then acts on what the chunk raised: the clipboard (OSC 52), auto replies, task output, history, the events for the extension host, quick fixes, OSC 99 notifications. Then it notifies, and the next frame draws.
+`app/src/workbench/terminal_view.rs::apply_terminal_data` handles each packet, from `terminal_events` for a pty or `terminal_data` for an extension pseudoterminal. It calls `app/src/terminal.rs::process`, then acts on what the chunk raised: the clipboard (OSC 52), auto replies, task output, history, the events for the extension host, quick fixes, OSC 99 notifications. The pty path shares the theme colors, auto-reply settings and redraw notification across a turn, not the packet-specific side effects.
 
-`process` returns `app/src/terminal.rs::Processed`: the chunk's text and its shell integration events in stream order. Output fed to `process` without `terminal_data` still updates the instance's commands, but is invisible to tasks, to `onDidWriteTerminalData`, to the command history and to the extension host's shell integration events.
+`process` returns `app/src/terminal.rs::Processed`: the chunk's text and its shell integration events in stream order. Output fed to `process` without `apply_terminal_data` still updates the instance's commands, but is invisible to tasks, to `onDidWriteTerminalData`, to the command history and to the extension host's shell integration events.
 
 `app/src/terminal.rs::feed` sets the theme's colors and the cell size on the `Term` before each parse. The parser answers OSC 4, 10, 11 and 12 and `CSI 14 t` while it parses, so the values must be there first.
 

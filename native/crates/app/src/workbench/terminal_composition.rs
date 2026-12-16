@@ -1,6 +1,7 @@
 //! xterm.js `CompositionHelper` (browser/input/CompositionHelper.ts): the text an input method composes shows in the
 //! composition view over the cursor, and reaches the shell once the composition ends. The composition events of
-//! xterm's textarea are the platform's text input here, which `workbench/text_input.rs` hands to these.
+//! xterm's textarea are the platform's text input here, which `workbench/text_input.rs` hands to these. On Linux the
+//! terminal takes only what the input method commits (`terminal_view/ime.rs`).
 
 use std::ops::Range;
 
