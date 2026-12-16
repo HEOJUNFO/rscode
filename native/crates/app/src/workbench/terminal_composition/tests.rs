@@ -33,12 +33,14 @@ fn compose(workbench: &Entity<Workbench>, text: &str, cx: &mut VisualTestContext
 }
 
 /// What the input method inserts, in place of `range` of the text it inserted before or at the cursor.
+#[cfg(target_os = "macos")]
 fn insert(workbench: &Entity<Workbench>, range: Option<std::ops::Range<usize>>, text: &str, cx: &mut VisualTestContext) {
     workbench.update_in(cx, |workbench, window, cx| workbench.replace_text_in_range(range, text, window, cx));
     cx.run_until_parked();
 }
 
 /// The text before the cursor as the input method reads it back, with the cursor.
+#[cfg(target_os = "macos")]
 fn read_back(workbench: &Entity<Workbench>, cx: &mut VisualTestContext) -> (Option<String>, std::ops::Range<usize>) {
     workbench.update_in(cx, |workbench, window, cx| {
         let cursor = workbench.selected_text_range(false, window, cx).expect("the terminal has a cursor").range;
@@ -244,6 +246,19 @@ fn a_click_ends_the_composition_of_inserted_text(cx: &mut TestAppContext) {
     cx.simulate_mouse_up(pane.center(), gpui::MouseButton::Left, gpui::Modifiers::none());
     cx.run_until_parked();
     assert_eq!(typed(&workbench, cx), ["\u{D55C}"]);
+    assert!(cx.debug_bounds("terminal-composition-view").is_none());
+}
+
+/// A click during a marked composition: GPUI has the input method drop the text, then unmarks it (gpui-fast's
+/// `gpui_platform_macos`, `handle_view_event`). Unmarked text stays where it was inserted, so it is typed.
+#[gpui::test]
+fn unmarked_text_is_typed(cx: &mut TestAppContext) {
+    let (workbench, cx) = focused_terminal(cx);
+    compose(&workbench, "\u{D55C}", cx);
+    workbench.update_in(cx, |workbench, window, cx| workbench.unmark_text(window, cx));
+    cx.run_until_parked();
+    assert_eq!(typed(&workbench, cx), ["\u{D55C}"]);
+    assert!(!workbench.read_with(cx, |workbench, _| workbench.terminal_composing()));
     assert!(cx.debug_bounds("terminal-composition-view").is_none());
 }
 

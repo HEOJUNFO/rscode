@@ -213,10 +213,7 @@ impl EntityInputHandler for Workbench {
             return;
         }
         if self.terminal_view.focus.is_focused(window) {
-            if self.terminal_composing() {
-                self.terminal_composition_update("", window, cx);
-            }
-            return;
+            return self.terminal_composition_unmark(window, cx);
         }
         self.marked_text = None;
     }

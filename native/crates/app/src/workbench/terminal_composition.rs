@@ -95,6 +95,15 @@ impl Workbench {
         cx.notify();
     }
 
+    /// The marked text stays without its mark, as inserted text does: it is typed input. GPUI unmarks it when a click
+    /// ends the composition, once the input method dropped it.
+    pub(super) fn terminal_composition_unmark(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if let Some(composition) = self.terminal_view.composition.take_if(|composition| composition.marked) {
+            self.terminal_composition_typed(Some(composition.instance), &composition.text, window, cx);
+            cx.notify();
+        }
+    }
+
     /// The input method inserts `text`: what it commits of the text it marked, or text at the cursor or in place of
     /// `range` of the text it inserted before. The end it may still compose shows in the composition view; the rest
     /// is typed input, as is text inserted without composing (a digit while the input method is on). A syllable a
