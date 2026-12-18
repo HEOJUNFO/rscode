@@ -9,6 +9,7 @@ use crate::host_sync::HostSync;
 use crate::languages::Languages;
 use crate::theme::load_theme;
 use crate::workbench::Workbench;
+use crate::workbench::part_navigation::FocusPart;
 
 pub(in crate::workbench) fn workbench_with<'a>(name: &str, files: &[&str], cx: &'a mut TestAppContext) -> (PathBuf, gpui::Entity<Workbench>, &'a mut VisualTestContext) {
     let app_root = Path::new(env!("VSCODE_SRC")).to_path_buf();
@@ -153,6 +154,41 @@ fn editor_layouts_add_and_merge_groups(cx: &mut TestAppContext) {
     assert_eq!(groups(&workbench, cx).1, 3);
     run(&workbench, "workbench.action.editorLayoutSingle", cx);
     assert_eq!(groups(&workbench, cx), (vec![vec!["a.txt".to_string()]], 0));
+}
+
+/// editorActions.ts `AbstractCreateEditorGroupAction`: New Editor Group to the Left, to the Right, Above and Below add
+/// an empty group on that side of the active one, activate it and, from the editor part, focus it.
+#[gpui::test]
+fn new_group_commands_add_an_empty_active_group_beside_the_active_one(cx: &mut TestAppContext) {
+    use crate::editor_grid::Direction;
+    let (_dir, workbench, cx) = workbench_with("new-group", &["a.txt"], cx);
+    let (file, empty) = (vec!["a.txt".to_string()], Vec::<String>::new());
+    let sides = [("Right", Direction::Left, 1), ("Left", Direction::Right, 0), ("Below", Direction::Up, 1), ("Above", Direction::Down, 0)];
+    for (name, back, index) in sides {
+        let source = workbench.read_with(cx, |workbench, _| workbench.editors.id);
+        run(&workbench, &format!("workbench.action.newGroup{name}"), cx);
+        let mut expected = vec![file.clone()];
+        expected.insert(index, empty.clone());
+        assert_eq!(groups(&workbench, cx), (expected, index), "newGroup{name}");
+        let (neighbour, focused) = workbench.update_in(cx, |workbench, window, cx| (workbench.group_in_direction(back), workbench.focused_part(window, cx)));
+        assert_eq!(neighbour, Some(source), "newGroup{name} puts the group on that side of the active one");
+        assert_eq!(focused, Some(FocusPart::Editor), "newGroup{name} focuses the group");
+        run(&workbench, "workbench.action.editorLayoutSingle", cx);
+        assert_eq!(groups(&workbench, cx), (vec![file.clone()], 0));
+    }
+}
+
+/// The new group is active but leaves the focus outside the editor part where it is: a list or tree keeps it, to
+/// pick what opens in the new group.
+#[gpui::test]
+fn a_new_group_leaves_the_focus_in_a_view(cx: &mut TestAppContext) {
+    let (_dir, workbench, cx) = workbench_with("new-group-view", &["a.txt"], cx);
+    run(&workbench, "workbench.actions.view.problems", cx);
+    let focused = |cx: &mut VisualTestContext| workbench.update_in(cx, |workbench, window, cx| workbench.focused_part(window, cx));
+    assert_eq!(focused(cx), Some(FocusPart::Panel));
+    run(&workbench, "workbench.action.newGroupRight", cx);
+    assert_eq!(groups(&workbench, cx), (vec![vec!["a.txt".to_string()], vec![]], 1));
+    assert_eq!(focused(cx), Some(FocusPart::Panel));
 }
 
 #[gpui::test]

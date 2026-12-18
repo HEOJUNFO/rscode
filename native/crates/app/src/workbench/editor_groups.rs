@@ -259,6 +259,21 @@ impl Workbench {
                 workbench.move_active_editor_to(target, window, cx);
                 Outcome::done()
             });
+            // editorActions.ts `AbstractCreateEditorGroupAction`: an empty group beside the active one, activated. It
+            // takes the focus from the editor part or from nowhere; a focused list or tree keeps it, to pick what
+            // opens in the new group.
+            self.commands.register(format!("workbench.action.newGroup{name}"), move |workbench, _, window, cx| {
+                workbench.leave_panel_group();
+                let focus_new_group = workbench.focus_is_in_editor_part_or_nowhere(window, cx);
+                let group = workbench.add_group_beside(direction);
+                if focus_new_group {
+                    workbench.focus_group(group, window, cx);
+                } else {
+                    workbench.activate_group(group);
+                    workbench.editors_changed(cx);
+                }
+                Outcome::done()
+            });
         }
         for (name, direction) in [("Left", Direction::Left), ("Right", Direction::Right), ("Up", Direction::Up), ("Down", Direction::Down)] {
             self.commands.register(format!("workbench.action.moveActiveEditorGroup{name}"), move |workbench, _, _, cx| {
