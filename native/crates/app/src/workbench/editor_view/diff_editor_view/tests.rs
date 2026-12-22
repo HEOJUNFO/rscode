@@ -810,13 +810,38 @@ fn the_sash_resizes_the_sides_of_a_side_by_side_diff(cx: &mut TestAppContext) {
     assert_ne!(other, group);
     let (other_split, other_width) = split(cx);
     near(other_split, crate::diff_editor::sash_left(None, other_width));
+    let focus = |group: u32, cx: &mut VisualTestContext| {
+        workbench.update_in(cx, |workbench, window, cx| workbench.focus_group(group, window, cx));
+        draw(cx);
+    };
+    focus(group, cx);
+    let group_split = split(cx).0;
+    focus(other, cx);
     drag("diff-split-sash", group, 20., cx);
-    workbench.update_in(cx, |workbench, window, cx| workbench.focus_group(other, window, cx));
-    draw(cx);
+    focus(group, cx);
+    near(split(cx).0, group_split + 20.);
+    focus(other, cx);
     near(split(cx).0, other_split);
 
-    set("diffEditor.renderSideBySide", json!(false), cx);
-    draw(cx);
-    assert!(cx.debug_bounds(format!("diff-split-sash-{other}").leak()).is_none(), "inline has no sash");
+    // The sash goes away under the pointer. A release it does not see ends the drag too, at the next move without the
+    // button or at the next press.
+    let from = sash("diff-split-sash", other, cx);
+    let to = from + point(px(30.), px(0.));
+    for press in [false, true] {
+        cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+        set("diffEditor.renderSideBySide", json!(false), cx);
+        draw(cx);
+        assert!(cx.debug_bounds(format!("diff-split-sash-{other}").leak()).is_none(), "inline has no sash");
+        cx.simulate_mouse_up(from, MouseButton::Left, Modifiers::none());
+        set("diffEditor.renderSideBySide", json!(true), cx);
+        draw(cx);
+        if press {
+            cx.simulate_mouse_down(to, MouseButton::Left, Modifiers::none());
+        }
+        cx.simulate_mouse_move(to + point(px(30.), px(0.)), press.then_some(MouseButton::Left), Modifiers::none());
+        cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+        draw(cx);
+        near(split(cx).0, other_split);
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }

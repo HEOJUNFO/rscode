@@ -3,9 +3,10 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gpui::{AnyElement, Context, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Stateful, Task, canvas, div, prelude::*, px};
+use gpui::{AnyElement, App, Context, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Stateful, Task, canvas, div, prelude::*, px};
 
 use super::Workbench;
+use crate::diff_editor::sash_left;
 
 /// A sash of the diff editor in a group.
 #[derive(Clone, Copy, PartialEq)]
@@ -110,19 +111,46 @@ impl Workbench {
         let follow = canvas(
             |_, _, _| (),
             move |_, _, window, _| {
+                // The diff's view alone draws the split.
+                let view = window.current_view();
                 let moved = workbench.clone();
-                window.on_mouse_event(move |event: &MouseMoveEvent, _, _, cx| {
+                window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                    if !phase.capture() {
+                        return;
+                    }
                     moved.update(cx, |workbench, cx| {
                         let Some(drag) = &workbench.diff_sash.drag else { return };
+                        if event.pressed_button != Some(MouseButton::Left) {
+                            // A release while the diff did not show must not turn a later move into a drag.
+                            workbench.diff_sash.drag = None;
+                            App::notify(cx, view);
+                            return;
+                        }
                         // `SashLayout.sashLeft`'s setter: the ratio is the dragged left over the width, clamped when read.
-                        drag.ratio.set(Some((f32::from(event.position.x) - drag.offset) / drag.width));
-                        cx.notify();
+                        let ratio = Some((f32::from(event.position.x) - drag.offset) / drag.width);
+                        if sash_left(drag.ratio.replace(ratio), drag.width) != sash_left(ratio, drag.width) {
+                            App::notify(cx, view);
+                        }
                     });
                 });
-                window.on_mouse_event(move |_: &MouseUpEvent, _, _, cx| {
+                // The code areas keep the moves over them that have no button, so a new press ends such a drag too. The
+                // sash's own press starts its drag after this, in the bubble phase.
+                let pressed = workbench.clone();
+                window.on_mouse_event(move |_: &MouseDownEvent, phase, _, cx| {
+                    if phase.capture() {
+                        pressed.update(cx, |workbench, cx| {
+                            workbench.diff_sash.drag = None;
+                            App::notify(cx, view);
+                        });
+                    }
+                });
+                window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
+                    if !phase.capture() {
+                        return;
+                    }
                     workbench.update(cx, |workbench, cx| {
                         workbench.diff_sash.drag = None;
-                        cx.notify();
+                        App::notify(cx, view);
                     });
                 });
             },
