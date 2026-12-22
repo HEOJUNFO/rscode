@@ -1066,12 +1066,17 @@ impl Workbench {
 }
 
 /// The path of an item's resource as its icon and its folder read it (getIconClasses.ts, resources.ts `dirname`): the
-/// URI's path, without the query a model's path keeps (`uri_parts`).
+/// URI's path, without the query and the fragment a model's path keeps (`uri_parts`).
 fn resource_path(uri: &Value) -> Option<std::path::PathBuf> {
-    let (_, path) = super::host_requests::uri_parts(uri).ok()?;
-    let query = uri["query"].as_str().unwrap_or_default();
-    let without_query = path.to_str().and_then(|path| path.strip_suffix(query)?.strip_suffix('?')).filter(|_| !query.is_empty());
-    Some(without_query.map(Into::into).unwrap_or(path))
+    let (scheme, path) = super::host_requests::uri_parts(uri).ok()?;
+    if scheme == "file" {
+        return Some(path);
+    }
+    let part = |key: &str| uri[key].as_str().unwrap_or_default();
+    Some(match (part("authority"), part("path")) {
+        ("", path) => path.into(),
+        (authority, path) => format!("//{authority}{path}").into(),
+    })
 }
 
 /// The file an icon URI (`UriComponents`) names: a file URI's `path` is `/c:/dir/icon.svg` on Windows, not a path the

@@ -516,9 +516,13 @@ fn a_resource_with_a_query_draws_its_files_icon(cx: &mut TestAppContext) {
     assert!(drawn(json!({ "scheme": "gitlens", "path": "/repo/section.py", "query": query }), cx), "without an authority");
     assert!(drawn(json!({ "scheme": "gitlens", "authority": "4f1c", "path": "/repo/section.py", "query": query }), cx), "with an authority");
     assert!(!drawn(json!({ "scheme": "gitlens", "path": "/repo/section", "query": "from=section.py" }), cx), "the query names no file");
+    assert!(drawn(json!({ "scheme": "file", "path": "/repo/section?old.py", "query": "old.py" }), cx), "a file's name can hold a `?`");
     // `description: true` shows the folder of the same path.
     let folder = super::resource_path(&json!({ "scheme": "gitlens", "path": "/repo/src/section.py", "query": query })).unwrap();
     assert_eq!(folder.parent(), Some(Path::new("/repo/src")));
+    // A notebook cell's fragment follows its query.
+    let cell = super::resource_path(&json!({ "scheme": "vscode-notebook-cell", "path": "/repo/src/section.ipynb", "query": query, "fragment": "W0sZmlsZQ" })).unwrap();
+    assert_eq!(cell, Path::new("/repo/src/section.ipynb"));
     std::fs::remove_dir_all(dir).unwrap();
 }
 
