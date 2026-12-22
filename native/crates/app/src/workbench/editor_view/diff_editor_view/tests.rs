@@ -754,16 +754,23 @@ fn the_sash_resizes_the_sides_of_a_side_by_side_diff(cx: &mut TestAppContext) {
         draw(cx);
     };
     compare("b.txt", cx);
-    // The left edge of the modified side, in the diff editor's width without its overview ruler.
+    let sash = |name: &str, group: u32, cx: &mut VisualTestContext| cx.debug_bounds(format!("{name}-{group}").leak()).unwrap_or_else(|| panic!("{name} of group {group} draws")).center();
+    let near = |left: f32, right: f32| assert!((left - right).abs() <= 1., "{left} is not {right}");
+    // The left edge of the modified side, in the diff editor's width without its overview ruler. The sides draw up to
+    // the sashes.
     let split = |cx: &mut VisualTestContext| {
-        workbench.read_with(cx, |workbench, _| {
+        let (split, group, original, modified) = workbench.read_with(cx, |workbench, _| {
             let input = workbench.editors.active_diff().unwrap();
             assert!(workbench.diff_gutter_width(input) > 0., "a writable modified side has the revert gutter");
-            let split = workbench.diff_split(input);
-            (split.left, split.width)
-        })
+            let modified = workbench.editors.diff_modified(input).unwrap().model_id;
+            (workbench.diff_split(input), workbench.editors.id, input.original_editor.as_ref().unwrap().model_id, modified)
+        });
+        let area = |id, cx: &mut VisualTestContext| cx.debug_bounds(format!("text-area-{id}").leak()).expect("the side draws as a code editor");
+        near(area(original, cx).right().into(), sash("diff-gutter-sash", group, cx).x.into());
+        // The modified side's border is left of its code editor.
+        near(area(modified, cx).left().into(), f32::from(sash("diff-split-sash", group, cx).x) + 1.);
+        (split.left, split.width)
     };
-    let sash = |name: &str, group: u32, cx: &mut VisualTestContext| cx.debug_bounds(format!("{name}-{group}").leak()).unwrap_or_else(|| panic!("{name} of group {group} draws")).center();
     let drag = |name: &str, group: u32, delta: f32, cx: &mut VisualTestContext| {
         let from = sash(name, group, cx);
         let to = from + point(px(delta), px(0.));
@@ -775,7 +782,6 @@ fn the_sash_resizes_the_sides_of_a_side_by_side_diff(cx: &mut TestAppContext) {
         cx.simulate_mouse_move(from, None, Modifiers::none());
         draw(cx);
     };
-    let near = |left: f32, right: f32| assert!((left - right).abs() <= 1., "{left} is not {right}");
     let group = workbench.read_with(cx, |workbench, _| workbench.editors.id);
     let (half, width) = split(cx);
     near(half, width / 2.);
