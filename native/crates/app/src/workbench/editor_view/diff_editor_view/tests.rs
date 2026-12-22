@@ -729,9 +729,10 @@ fn side_by_side_diff_horizontal_scroll_does_not_snap_back_on_shorter_original(cx
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// diffEditorSash.ts `DiffEditorSash`: a drag moves the split, each side at least 100px wide, and a double click gives
-/// back the default. The split is the group's diff widget's, so the group's next diff keeps it and another group's has
-/// its own. gutterFeature.ts puts a second sash at the gutter's left edge.
+/// diffEditorSash.ts `DiffEditorSash`: a drag moves the split, which stays 100px from either end, and a double click
+/// gives back the default. The original side's 100px include the gutter, as in diffEditorWidget.ts. The split is the
+/// group's diff widget's, so the group's next diff keeps it and another group's has its own. gutterFeature.ts puts a
+/// second sash at the gutter's left edge.
 #[gpui::test]
 fn the_sash_resizes_the_sides_of_a_side_by_side_diff(cx: &mut TestAppContext) {
     use gpui::{Modifiers, MouseButton, point, px};
