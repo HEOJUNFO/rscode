@@ -44,7 +44,6 @@ pub(in crate::workbench) struct DiffSash {
 struct SashDrag {
     sash: SashId,
     offset: f32,
-    width: f32,
     ratio: Rc<Cell<Option<f32>>>,
 }
 
@@ -97,15 +96,16 @@ impl Workbench {
                         workbench.diff_sash.drag = None;
                         split.ratio.set(None);
                     } else {
-                        workbench.diff_sash.drag = Some(SashDrag { sash, offset: f32::from(event.position.x) - split.left, width: split.width, ratio: split.ratio.clone() });
+                        workbench.diff_sash.drag = Some(SashDrag { sash, offset: f32::from(event.position.x) - split.left, ratio: split.ratio.clone() });
                     }
                     cx.notify();
                 }),
             )
     }
 
-    /// Follows the pointer anywhere in the window while a sash of the active group's diff editor drags.
-    pub(super) fn diff_sash_drag(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// Follows the pointer anywhere in the window while a sash of the active group's diff editor drags, in the `width`
+    /// the diff is drawn with (diffEditorSash.ts `SashLayout.sashLeft` reads `dimensions.width` on each set).
+    pub(super) fn diff_sash_drag(&self, width: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
         self.diff_sash.drag.as_ref().filter(|drag| drag.sash.group == self.editors.id)?;
         let workbench = cx.entity();
         let follow = canvas(
@@ -127,8 +127,8 @@ impl Workbench {
                             return;
                         }
                         // `SashLayout.sashLeft`'s setter: the ratio is the dragged left over the width, clamped when read.
-                        let ratio = Some((f32::from(event.position.x) - drag.offset) / drag.width);
-                        if sash_left(drag.ratio.replace(ratio), drag.width) != sash_left(ratio, drag.width) {
+                        let ratio = Some((f32::from(event.position.x) - drag.offset) / width);
+                        if sash_left(drag.ratio.replace(ratio), width) != sash_left(ratio, width) {
                             App::notify(cx, view);
                         }
                     });

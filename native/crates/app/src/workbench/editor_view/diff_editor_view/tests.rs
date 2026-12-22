@@ -802,6 +802,20 @@ fn the_sash_resizes_the_sides_of_a_side_by_side_diff(cx: &mut TestAppContext) {
         near(split(cx).0, half);
     }
 
+    // The editor changes its width during the drag: the sash stays at the pointer.
+    let (from, size) = (sash("diff-split-sash", group, cx), cx.update(|window, _| window.viewport_size()));
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    cx.simulate_resize(gpui::size(size.width - px(200.), size.height));
+    draw(cx);
+    let to = from + point(px(-60.), px(0.));
+    cx.simulate_mouse_move(to, Some(MouseButton::Left), Modifiers::none());
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    draw(cx);
+    assert!(split(cx).1 < width);
+    near(split(cx).0, half - 60.);
+    cx.simulate_resize(size);
+    draw(cx);
+
     // Each group's diff has a split of its own, also while the group is not the active one.
     drag("diff-split-sash", group, -60., cx);
     workbench.update_in(cx, |workbench, window, cx| drop(workbench.execute_command("workbench.action.splitEditor", vec![], window, cx)));

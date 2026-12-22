@@ -643,7 +643,8 @@ impl Workbench {
             .when(!input.embedded, |body| body.child(self.diff_overview(input, modified, cx).w(px(DIFF_OVERVIEW_WIDTH)).flex_none().h_full()))
             .when(!input.inline_now, |body| {
                 let gutter_sash = (gutter_width > 0.).then(|| self.diff_sash(SashEdge::Gutter, split.left - gutter_width, split.clone(), cx));
-                body.child(self.diff_sash(SashEdge::Split, split.left, split, cx)).children(gutter_sash).children(self.diff_sash_drag(cx))
+                let drag = self.diff_sash_drag(split.width, cx);
+                body.child(self.diff_sash(SashEdge::Split, split.left, split, cx)).children(gutter_sash).children(drag)
             })
     }
 
