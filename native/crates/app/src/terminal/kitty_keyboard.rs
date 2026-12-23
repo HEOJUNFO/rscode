@@ -90,12 +90,13 @@ fn numpad_code(code: &str) -> Option<u32> {
 }
 
 impl<'a> KeyEvent<'a> {
-    pub fn new(keystroke: &'a Keystroke, release: bool) -> Self {
+    /// `shift` is the window's Shift state, for the keystrokes GPUI drops it from.
+    pub fn new(keystroke: &'a Keystroke, shift: bool, release: bool) -> Self {
         #[cfg(target_os = "macos")]
         if let Some((code, shift, repeat)) = crate::keyboard_layout::current_physical_key(release) {
             return Self { keystroke, code: Some(code), shift, repeat, release };
         }
-        Self { keystroke, code: None, shift: keystroke.modifiers.shift, repeat: false, release }
+        Self { keystroke, code: None, shift: shift || keystroke.modifiers.shift, repeat: false, release }
     }
 
     #[cfg(target_os = "macos")]

@@ -1700,7 +1700,7 @@ impl Workbench {
         let Some(instance) = self.terminal_view.active_instance_mut() else { return false };
         // keyboardService.ts `useKitty`: the program asked for the kitty keyboard protocol.
         let kitty_flags = instance.term.kitty_keyboard_flags();
-        let kitty_event = (kitty_flags != 0).then(|| kitty_keyboard::KeyEvent::new(keystroke, false)).filter(|event| !event.is_third_level_shift(mac_option_is_meta) && !event.is_menu_key());
+        let kitty_event = (kitty_flags != 0).then(|| kitty_keyboard::KeyEvent::new(keystroke, window.modifiers().shift, false)).filter(|event| !event.is_third_level_shift(mac_option_is_meta) && !event.is_menu_key());
         let result = match &kitty_event {
             Some(event) => event.evaluate(kitty_flags, mac_option_is_meta).map_or(KeyResult::None, KeyResult::Send),
             None => keys::evaluate(keystroke, instance.term.mode().contains(TermMode::APP_CURSOR), mac_option_is_meta),
@@ -1753,7 +1753,7 @@ impl Workbench {
             return;
         }
         let mac_option_is_meta = self.setting("terminal.integrated.macOptionIsMeta") == true;
-        let event = kitty_keyboard::KeyEvent::new(keystroke, true);
+        let event = kitty_keyboard::KeyEvent::new(keystroke, window.modifiers().shift, true);
         if event.is_menu_key() {
             return;
         }
@@ -2420,6 +2420,14 @@ impl Workbench {
             semantic_escape_chars: self.setting("terminal.integrated.wordSeparators").as_str().unwrap_or_default().to_owned(),
             default_cursor_style: CursorStyle { shape, blinking: self.setting("terminal.integrated.cursorBlinking") == true },
             kitty_keyboard: self.setting("terminal.integrated.enableKittyKeyboardProtocol") == true,
+        }
+    }
+
+    /// xtermTerminal.ts `updateConfig` on a changed `terminal.integrated` setting, for the hidden terminals too.
+    pub(super) fn configure_terminals(&mut self) {
+        let config = self.terminal_config();
+        for instance in &mut self.terminal_view.instances {
+            instance.configure(config.clone());
         }
     }
 

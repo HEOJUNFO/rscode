@@ -1285,6 +1285,10 @@ fn a_program_gets_the_kitty_keyboard_protocol_it_asked_for(cx: &mut gpui::TestAp
     assert_eq!(press("enter", cx), "\r");
     assert_eq!(press("escape", cx), "\x1b[27u");
     assert_eq!(press("x", cx), "x", "text goes on as text");
+    // Ctrl+Shift+- on Linux and Windows, where GPUI's keystroke has no Shift.
+    cx.simulate_modifiers_change(gpui::Modifiers { control: true, shift: true, ..Default::default() });
+    assert_eq!(press("ctrl-_", cx), "\x1b[95;6u");
+    cx.simulate_modifiers_change(gpui::Modifiers::none());
     assert_eq!(release("up", cx), "", "no releases without event types");
     output(b"\x1b[=3u", cx);
     assert_eq!(release("up", cx), "\x1b[1;1:3A");
@@ -1293,13 +1297,14 @@ fn a_program_gets_the_kitty_keyboard_protocol_it_asked_for(cx: &mut gpui::TestAp
     #[cfg(target_os = "macos")]
     assert_eq!(press("cmd-h", cx), "");
 
-    workbench.update_in(cx, |workbench, _, _| {
-        let mut user = config::model::ConfigurationModel::default();
-        user.set_value("terminal.integrated.enableKittyKeyboardProtocol", false.into());
-        workbench.settings.lock().unwrap().configuration.compare_and_update_local_user(user);
-        let config = workbench.terminal_config();
-        workbench.terminal_view.instance_mut(id).unwrap().configure(config);
+    let user_data = std::env::temp_dir().join(format!("rscode-kitty-keyboard-{}", std::process::id()));
+    workbench.update(cx, |workbench, cx| {
+        let settings = config::service::Settings::load(config::registry::Registry::with_extensions(&[]), user_data.clone(), None);
+        workbench.settings = std::sync::Arc::new(std::sync::Mutex::new(settings));
+        workbench.update_configuration(&serde_json::json!({ "target": 2, "key": "terminal.integrated.enableKittyKeyboardProtocol", "value": false }), cx).unwrap();
+        assert_eq!(workbench.terminal_view.instance(id).unwrap().term.kitty_keyboard_flags(), 0, "the setting reaches a terminal before it is drawn again");
     });
+    std::fs::remove_dir_all(&user_data).unwrap();
     assert_eq!(press("shift-enter", cx), "\r");
     assert_eq!(release("up", cx), "");
 }

@@ -26,6 +26,7 @@ space Space c - p - ^[32;5u ^[32;5u ^[32;5u ^[32;5u ^[32;5u
 a KeyA - - p a a a a ^[97u ^[97;;97u
 a KeyA s s p A A A A ^[97;2u ^[97:65;2;65u
 a KeyA - - l a - ^[97;1:3u - - ^[97;1:3u
+a KeyA a - l å - ^[229;3:3u - - ^[229;3:3u
 a KeyA c - p - ^[97;5u ^[97;5u ^[97;5u ^[97;5u ^[97;5u
 a KeyA sc s p - ^[97;6u ^[97;6u ^[97:65;6u ^[97;6u ^[97:65;6u
 a KeyA m - p - ^[97;9u ^[97;9u ^[97;9u ^[97;9u ^[97;9;97u
@@ -58,7 +59,7 @@ fn keys_send_what_xterm_js_sends() {
 
 #[test]
 fn a_key_without_a_native_event_is_read_from_the_keystroke() {
-    let sent = |keystroke: &str, flags| KeyEvent::new(&crate::parse_keystroke(keystroke).unwrap(), false).evaluate(flags, false);
+    let sent = |keystroke: &str, flags| KeyEvent::new(&crate::parse_keystroke(keystroke).unwrap(), false, false).evaluate(flags, false);
     assert_eq!(sent("shift-enter", 1).as_deref(), Some("\x1b[13;2u"));
     assert_eq!(sent("ctrl-shift-a", 5).as_deref(), Some("\x1b[97:65;6u"));
     assert_eq!(sent("ctrl-shift-2", 1).as_deref(), Some("\x1b[50;6u"));

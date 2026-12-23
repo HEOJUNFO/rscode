@@ -113,6 +113,11 @@ fn kitty_keyboard_flags_follow_the_program_and_the_option() {
     term.set_options(Config::default());
     term.advance(b"\x1b[<u");
     assert_eq!(term.kitty_keyboard_flags(), 0);
+    term.set_options(Config { kitty_keyboard: false, ..Config::default() });
+    term.advance(b"\x1b[>1u");
+    assert_eq!(term.kitty_keyboard_flags(), 0);
+    term.set_options(Config::default());
+    assert_eq!(term.kitty_keyboard_flags(), 1, "turned on, what the running program asked for applies");
 }
 
 #[test]
