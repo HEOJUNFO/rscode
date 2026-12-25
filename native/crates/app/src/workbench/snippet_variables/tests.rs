@@ -34,7 +34,6 @@ fn time_variables_have_the_parts_of_the_local_time() {
     }
     assert_eq!(variables.resolve("CURRENT_SECONDS_UNIX"), Some(now.timestamp().to_string()));
     assert_eq!(variables.resolve("CURRENT_MILLISECONDS_UNIX"), Some(now.timestamp_millis().to_string()));
-    assert!(variables.resolve("CURRENT_TIMEZONE_NAME").is_some_and(|name| !name.is_empty()));
 }
 
 #[test]
@@ -51,6 +50,21 @@ fn day_and_month_names_come_from_the_language_pack() {
 fn the_timezone_offset_is_signed_hours_and_minutes() {
     let offsets = [0, 9 * 3600, 5 * 3600 + 1800, -(3 * 3600 + 1800), -8 * 3600].map(timezone_offset);
     assert_eq!(offsets, ["+00:00", "+09:00", "+05:30", "-03:30", "-08:00"]);
+}
+
+#[test]
+fn the_timezone_name_is_the_zone_tz_names() {
+    let zones = ["Asia/Kolkata", ":Asia/Kolkata", "KST-9", "/usr/share/zoneinfo/Asia/Kolkata", ":/etc/localtime", ""];
+    let names = zones.map(|tz| zone_of_tz(tz, |zone| zone.ends_with("Asia/Kolkata")));
+    assert_eq!(names, [Some("Asia/Kolkata".to_owned()), Some("Asia/Kolkata".to_owned()), None, None, None, None]);
+}
+
+/// `CommentBasedVariableResolver`: an empty token counts as none, each on its own.
+#[test]
+fn an_empty_block_comment_token_keeps_the_default() {
+    let tokens = |block| ["BLOCK_COMMENT_START", "BLOCK_COMMENT_END"].map(|name| SnippetVariables { comments: Comments { block, ..Comments::default() }, ..variables(None, None) }.resolve(name));
+    assert_eq!(tokens(Some(("", ""))), [None, None]);
+    assert_eq!(tokens(Some(("#", ""))), [Some("#".to_owned()), None]);
 }
 
 /// snippetVariables.test.ts 'Add workspace name and folder variables for snippets #68261'.

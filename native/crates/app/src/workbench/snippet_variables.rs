@@ -35,8 +35,8 @@ impl SnippetVariables<'_> {
             "RELATIVE_FILEPATH" => path_label_without_prefix(self.path?, self.workspace, true, MAIN_SEPARATOR_STR),
             // `CommentBasedVariableResolver`
             "LINE_COMMENT" => self.comments.line?.to_owned(),
-            "BLOCK_COMMENT_START" => self.comments.block?.0.to_owned(),
-            "BLOCK_COMMENT_END" => self.comments.block?.1.to_owned(),
+            "BLOCK_COMMENT_START" => self.comments.block.map(|(start, _)| start).filter(|token| !token.is_empty())?.to_owned(),
+            "BLOCK_COMMENT_END" => self.comments.block.map(|(_, end)| end).filter(|token| !token.is_empty())?.to_owned(),
             // `TimeBasedVariableResolver`
             "CURRENT_YEAR" => now.year().to_string(),
             "CURRENT_YEAR_SHORT" => format!("{:02}", now.year() % 100),
@@ -53,13 +53,13 @@ impl SnippetVariables<'_> {
             "CURRENT_SECONDS_UNIX" => now.timestamp().to_string(),
             "CURRENT_MILLISECONDS_UNIX" => now.timestamp_millis().to_string(),
             "CURRENT_TIMEZONE_OFFSET" => timezone_offset(now.offset().local_minus_utc()),
-            "CURRENT_TIMEZONE_NAME" => iana_time_zone::get_timezone().ok()?,
+            "CURRENT_TIMEZONE_NAME" => timezone_name()?,
             // `WorkspaceBasedVariableResolver`
             "WORKSPACE_NAME" => workspace_name(self.workspace?)?,
             "WORKSPACE_FOLDER" => workspace_folder(self.workspace?)?,
             // `RandomBasedVariableResolver`
-            "RANDOM" => format!("{:06}", random() % 1_000_000),
-            "RANDOM_HEX" => format!("{:06x}", random() % 0x100_0000),
+            "RANDOM" => format!("{:06}", random()? % 1_000_000),
+            "RANDOM_HEX" => format!("{:06x}", random()? % 0x100_0000),
             "UUID" => crate::debug::generate_uuid(),
             _ => return None,
         })
@@ -81,6 +81,24 @@ fn localized(name: &str, suffix: &str) -> String {
 fn timezone_offset(seconds_east: i32) -> String {
     let minutes = seconds_east.abs() / 60;
     format!("{}{:02}:{:02}", if seconds_east < 0 { '-' } else { '+' }, minutes / 60, minutes % 60)
+}
+
+/// `Intl.DateTimeFormat().resolvedOptions().timeZone`: the zone `TZ` names, else the system's. chrono takes the offset
+/// from `TZ` too, but not on Windows.
+fn timezone_name() -> Option<String> {
+    match std::env::var("TZ") {
+        Ok(tz) if cfg!(unix) => zone_of_tz(&tz, |zone| ZONE_INFO_FOLDERS.iter().any(|folder| Path::new(folder).join(zone).is_file())),
+        _ => iana_time_zone::get_timezone().ok(),
+    }
+}
+
+/// Where chrono looks up the zone in `TZ`.
+const ZONE_INFO_FOLDERS: [&str; 4] = ["/usr/share/zoneinfo", "/share/zoneinfo", "/etc/zoneinfo", "/usr/share/lib/zoneinfo"];
+
+/// The IANA name in a `TZ` value. A path or a rule (`KST-9`) has none, and `Intl` then answers `undefined`.
+fn zone_of_tz(tz: &str, is_zone: impl Fn(&str) -> bool) -> Option<String> {
+    let zone = tz.strip_prefix(':').unwrap_or(tz);
+    (!zone.starts_with('/') && is_zone(zone)).then(|| zone.to_owned())
 }
 
 /// `_resolveWorkspaceName`: the folder's name on disk, or the workspace file's name without `.code-workspace`; `None`
@@ -111,8 +129,8 @@ fn single_folder(workspace: &Workspace) -> Option<&Path> {
     }
 }
 
-fn random() -> u32 {
-    getrandom::u32().expect("the OS random source is readable")
+fn random() -> Option<u32> {
+    getrandom::u32().ok()
 }
 
 #[cfg(test)]

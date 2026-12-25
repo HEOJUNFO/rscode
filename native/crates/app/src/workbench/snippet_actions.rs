@@ -700,10 +700,11 @@ mod tests {
     use gpui::{TestAppContext, VisualTestContext};
 
     use super::*;
-    use crate::editor::{Position, Selection};
+    use crate::editor::{Position, Selection, TextDocument};
     use crate::host_sync::HostSync;
     use crate::languages::Languages;
     use crate::theme::load_theme;
+    use crate::workbench::host_requests::snippet_edits;
 
     /// A folder with `a.txt` holding `word`, a user `plaintext.json` with a surrounding and a plain snippet.
     fn open(cx: &mut TestAppContext) -> (gpui::Entity<Workbench>, &mut VisualTestContext) {
@@ -783,6 +784,26 @@ mod tests {
         });
         run(&workbench, cx, "editor.action.insertSnippet", vec![json!({ "snippet": "$LINE_COMMENT a $BLOCK_COMMENT_START b $BLOCK_COMMENT_END" })]);
         assert_eq!(text(&workbench, cx), "// a /* b */");
+    }
+
+    /// The file variables come from `uri.fsPath`, without the query and the fragment a model keeps in its path.
+    #[cfg(not(windows))]
+    #[gpui::test]
+    fn a_snippet_takes_the_file_of_a_uri_without_its_query_or_fragment(cx: &mut TestAppContext) {
+        let (workbench, cx) = open(cx);
+        let template = "$TM_FILENAME $TM_FILENAME_BASE $TM_DIRECTORY $TM_FILEPATH $TM_DIRECTORY_BASE $RELATIVE_FILEPATH";
+        let mut expanded = |scheme: &str, path: &str| {
+            workbench.update(cx, |workbench, _| {
+                let document = TextDocument::from_text(scheme, Path::new(path), "", "utf8".into(), None, &workbench.languages, &workbench.settings.lock().unwrap());
+                workbench.editors.open(document, false);
+                let start = Position::new(0, 0);
+                let (edits, ..) = snippet_edits(workbench.editors.active().unwrap(), &workbench.languages, None, &[(start, start, template, false)], None);
+                edits[0].2.clone()
+            })
+        };
+        assert_eq!(expanded("mem", "/w/src/a.ts?rev=x/1"), "a.ts a /w/src /w/src/a.ts src /w/src/a.ts");
+        assert_eq!(expanded(crate::notebook::CELL_SCHEME, "/w/src/a.ipynb#W0sZmlsZQ=="), "a.ipynb a /w/src /w/src/a.ipynb src /w/src/a.ipynb");
+        assert_eq!(expanded("file", "/w/src/a?b#c.ts"), "a?b#c.ts a?b#c /w/src /w/src/a?b#c.ts src /w/src/a?b#c.ts");
     }
 
     /// tabCompletion.ts: a selection equal to a prefix offers that snippet, and Tab inserts it over the selection.
