@@ -6,6 +6,7 @@ use std::time::Instant;
 
 use config::configuration::Overrides;
 use config::indentation::creation_options;
+use config::workspace::Workspace;
 use exthost::main_thread::serialized_error;
 use exthost::main_thread_files::resource;
 use exthost::settings_file_system;
@@ -17,6 +18,7 @@ use super::Workbench;
 use super::auto_save::SaveReason;
 use super::bulk_text_edits::document_end;
 use super::snippet_controller::SnippetInsert;
+use super::snippet_variables::SnippetVariables;
 use super::model_events::Cursor;
 use crate::editor::Reveal;
 use crate::editor::{
@@ -795,12 +797,18 @@ impl Workbench {
 
 /// `SnippetSession`: each template, with whitespace adjusted unless kept, replaces its range; the selections are
 /// each copy's first tab stop. The expanded templates come back in the order given.
-pub(super) fn snippet_edits(editor: &OpenEditor, languages: &Languages, snippets: &[(Position, Position, &str, bool)], clipboard: Option<&str>) -> (Vec<(Position, Position, String, bool)>, Vec<Selection>, Vec<SnippetText>) {
+pub(super) fn snippet_edits(editor: &OpenEditor, languages: &Languages, workspace: Option<&Workspace>, snippets: &[(Position, Position, &str, bool)], clipboard: Option<&str>) -> (Vec<(Position, Position, String, bool)>, Vec<Selection>, Vec<SnippetText>) {
     let mut cursor_edits = Vec::new();
     let mut texts = Vec::new();
-    for &(start, end, template, keep_whitespace) in snippets {
+    let now = chrono::Local::now();
+    for (cursor_index, &(start, end, template, keep_whitespace)) in snippets.iter().enumerate() {
         let line_indent: String = editor.document().lines[start.line].chars().take(start.column).take_while(|c| *c == ' ' || *c == '\t').collect();
-        let snippet = expand_snippet(template, &line_indent, !keep_whitespace, editor.document().indentation, |name| snippet_variable(name, editor, languages, start, end, clipboard));
+        let snippet = expand_snippet(template, &line_indent, !keep_whitespace, editor.document().indentation, |name| {
+            snippet_variable(name, editor, languages, start, end, clipboard).or_else(|| {
+                let comments = editor.comments_at(languages, start.line, start.column);
+                SnippetVariables { path: Some(&editor.document().path), comments, cursor_index, workspace, now }.resolve(name)
+            })
+        });
         let prefix = |chars: usize| snippet.text.chars().take(chars).collect::<String>();
         let selection = Selection { anchor: end_of(start, &prefix(snippet.selection.start)), head: end_of(start, &prefix(snippet.selection.end)) };
         cursor_edits.push(CursorEdit::new(vec![Replace::new(start, end, snippet.text.clone())], selection));
@@ -821,7 +829,7 @@ fn css_hex_alpha(color: &str) -> String {
     }
 }
 
-/// snippetVariables.ts: the selection, model and file variables; the rest insert their default.
+/// snippetVariables.ts: the selection, model and file variables; `SnippetVariables` has the rest.
 fn snippet_variable(name: &str, editor: &OpenEditor, languages: &Languages, start: Position, end: Position, clipboard: Option<&str>) -> Option<String> {
     let lines = &editor.document().lines;
     let path = &editor.document().path;

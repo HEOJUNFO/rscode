@@ -12,6 +12,7 @@ use super::editor_status::label_item;
 use super::input_box_view::InputId;
 use super::snippet_completions::snippet_language;
 use super::snippet_controller::SnippetInsert;
+use super::snippet_variables::SnippetVariables;
 use crate::commands::Outcome;
 use crate::main_thread_quick_open::Owner;
 use crate::quick_input::{Button, Entry, Event, Item, Kind, QuickInput};
@@ -139,6 +140,7 @@ impl Workbench {
         let indentation = self.snippet_input_indentation(id);
         let file = self.snippet_input_path(id);
         let file_text = |part: Option<&std::ffi::OsStr>| part.map(|part| part.to_string_lossy().into_owned());
+        let variables = SnippetVariables { path: file.as_deref(), comments: self.languages.comments(language), cursor_index: 0, workspace: self.workspace(), now: chrono::Local::now() };
         let expanded = crate::editor::expand_snippet(&snippet.code_snippet(), &line_indent, true, indentation, |name| match name {
             "CLIPBOARD" => clipboard.clone(),
             "SELECTION" | "TM_SELECTED_TEXT" => Some(selected.clone()).filter(|text| !text.is_empty()),
@@ -150,7 +152,7 @@ impl Workbench {
             "TM_FILENAME_BASE" => file_text(file.as_ref()?.file_stem()),
             "TM_DIRECTORY" => file_text(file.as_ref()?.parent().map(Path::as_os_str)),
             "TM_FILEPATH" => file_text(Some(file.as_ref()?.as_os_str())),
-            _ => None,
+            _ => variables.resolve(name),
         });
         self.insert_expanded_snippet(id, &expanded, window, cx);
         if !snippet.snippet_identifier.is_empty() {
@@ -698,6 +700,7 @@ mod tests {
     use gpui::{TestAppContext, VisualTestContext};
 
     use super::*;
+    use crate::editor::{Position, Selection};
     use crate::host_sync::HostSync;
     use crate::languages::Languages;
     use crate::theme::load_theme;
@@ -751,6 +754,35 @@ mod tests {
         assert_eq!(text(&workbench, cx), "<b>word</b>");
         run(&workbench, cx, "editor.action.insertSnippet", vec![json!({ "snippet": " and ${1:more}" })]);
         assert_eq!(text(&workbench, cx), "<b>word</b> and more");
+    }
+
+    /// snippetVariables.ts with every resolver of snippetSession.ts: the workspace, the cursor's number (rscode#1822), and
+    /// a name nothing resolves keeps its default.
+    #[gpui::test]
+    fn a_snippet_names_the_workspace_and_numbers_its_cursors(cx: &mut TestAppContext) {
+        let (workbench, cx) = open(cx);
+        workbench.update(cx, |workbench, _| {
+            let editor = workbench.editors.active_mut().unwrap();
+            editor.set_selections(vec![Selection::caret(Position::new(0, 4)), Selection::caret(Position::new(0, 0))]);
+        });
+        run(&workbench, cx, "editor.action.insertSnippet", vec![json!({ "snippet": "[$CURSOR_INDEX$CURSOR_NUMBER $WORKSPACE_NAME $RELATIVE_FILEPATH ${LINE_COMMENT:none}]" })]);
+        let folder = workbench.read_with(cx, |workbench, _| workbench.workspace().unwrap().folders[0].fs_path().file_name().unwrap().to_string_lossy().into_owned());
+        assert_eq!(text(&workbench, cx), format!("[12 {folder} a.txt none]word[01 {folder} a.txt none]"));
+    }
+
+    /// `CommentBasedVariableResolver`: the tokens of the document's language.
+    #[gpui::test]
+    fn a_snippet_takes_the_comment_tokens_of_the_language(cx: &mut TestAppContext) {
+        let (workbench, cx) = open(cx);
+        let javascript = exthost::scan::scan_extension(&Path::new(env!("VSCODE_SRC")).join("extensions/javascript"), true).unwrap();
+        workbench.update_in(cx, |workbench, window, cx| {
+            workbench.languages = Languages::new(&[javascript]);
+            let file = workbench.workspace().unwrap().folders[0].fs_path().join("b.js");
+            std::fs::write(&file, "").unwrap();
+            workbench.open_file(file, true, window, cx);
+        });
+        run(&workbench, cx, "editor.action.insertSnippet", vec![json!({ "snippet": "$LINE_COMMENT a $BLOCK_COMMENT_START b $BLOCK_COMMENT_END" })]);
+        assert_eq!(text(&workbench, cx), "// a /* b */");
     }
 
     /// tabCompletion.ts: a selection equal to a prefix offers that snippet, and Tab inserts it over the selection.
