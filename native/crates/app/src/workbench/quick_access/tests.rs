@@ -471,3 +471,18 @@ fn quick_open_view_shows_the_view_picker_without_its_input_box(cx: &mut TestAppC
     cx.run_until_parked();
     assert_eq!(picker(&workbench, cx).map(|(_, hidden)| hidden), Some(false), "Open View shows the input box");
 }
+
+/// quickInputList.ts draws `detail` under the label: the row of a translated command has its English alias there.
+#[gpui::test]
+fn a_translated_command_shows_the_english_alias_it_was_found_by(cx: &mut TestAppContext) {
+    let (workbench, cx, _receiver, dir) = crate::workbench::goto_symbol::tests::open(cx, "palette-alias", "");
+    let _pack = crate::nls::test_pack::set(json!({}));
+    let commands = json!([{ "command": "port.hello", "title": { "value": "인사하기", "original": "Say Hello" }, "category": { "value": "포트", "original": "Port" } }]);
+    let extension = ScannedExtension { id: "port.hello".into(), location: dir, description: json!({ "contributes": { "commands": commands } }).into() };
+    workbench.update(cx, |workbench, _| workbench.quick_access.menu = command_palette::menu(&[extension]));
+    crate::workbench::goto_symbol::tests::run(&workbench, cx, "workbench.action.showCommands");
+    cx.simulate_input("port: say");
+    let row = workbench.read_with(cx, |workbench, _| workbench.quick_inputs.current().unwrap().rows[0].clone());
+    assert_eq!((row.item.label.as_str(), row.item.detail.as_deref()), ("포트: 인사하기", Some("Port: Say Hello")));
+    assert_eq!((row.label_highlights, row.detail_highlights), (vec![], vec![0..9]));
+}

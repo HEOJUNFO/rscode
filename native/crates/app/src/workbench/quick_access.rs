@@ -452,9 +452,11 @@ impl Workbench {
                 handle: accepts.len() as i64,
                 label: pick.label.clone(),
                 description: pick.description,
+                detail: pick.detail,
                 buttons,
                 keybinding: keybinding.map(|item| item.keybinding.iter().map(|chord| chord.key_caps()).collect()).unwrap_or_default(),
                 label_highlights: pick.label_highlights,
+                detail_highlights: pick.detail_highlights,
                 tooltip: pick.tooltip,
                 ..Item::default()
             }));
