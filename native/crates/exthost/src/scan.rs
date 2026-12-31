@@ -130,7 +130,11 @@ fn replace_nls_placeholders(value: &mut Value, messages: &Map<String, Value>, or
         Value::Array(items) => items.iter_mut().for_each(|item| replace_nls_placeholders(item, messages, originals, command)),
         Value::Object(fields) => {
             for (name, field) in fields {
-                let original = originals.filter(|_| command && matches!(name.as_str(), "title" | "category")).and_then(|originals| nls_message(field.as_str()?, originals)).filter(|original| !original.is_empty());
+                let original = originals.filter(|_| command && matches!(name.as_str(), "title" | "category")).and_then(|originals| {
+                    let text = field.as_str()?;
+                    nls_message(text, messages)?;
+                    nls_message(text, originals)
+                });
                 replace_nls_placeholders(field, messages, originals, command || name == "commands");
                 if let Some(original) = original.filter(|original| field != original) {
                     *field = json!({ "value": field.take(), "original": original });
@@ -141,10 +145,10 @@ fn replace_nls_placeholders(value: &mut Value, messages: &Map<String, Value>, or
     }
 }
 
-/// The message a `%key%` text names.
+/// The message a `%key%` text names. An empty one counts as missing, so the text stays as it is.
 fn nls_message<'a>(text: &str, messages: &'a Map<String, Value>) -> Option<&'a str> {
     let message = messages.get(text.strip_prefix('%')?.strip_suffix('%')?)?;
-    message.as_str().or_else(|| message.get("message")?.as_str())
+    message.as_str().or_else(|| message.get("message")?.as_str()).filter(|message| !message.is_empty())
 }
 
 #[cfg(test)]
@@ -177,6 +181,16 @@ mod tests {
             ],
             "views": { "explorer": [{ "title": "树" }] },
         } }));
+    }
+
+    /// `replaceNLStrings` returns early on an empty message, so the command stays valid (`isValidCommand`).
+    #[test]
+    fn an_empty_translation_leaves_the_placeholder() {
+        let originals = json!({ "run": "Run", "tests": "Tests" });
+        let messages = json!({ "run": "运行", "tests": "" });
+        let mut manifest = json!({ "displayName": "%tests%", "contributes": { "commands": [{ "title": "%run%", "category": "%tests%" }] } });
+        replace_nls_placeholders(&mut manifest, messages.as_object().unwrap(), originals.as_object(), false);
+        assert_eq!(manifest, json!({ "displayName": "%tests%", "contributes": { "commands": [{ "title": { "value": "运行", "original": "Run" }, "category": "%tests%" }] } }));
     }
 
     #[test]
